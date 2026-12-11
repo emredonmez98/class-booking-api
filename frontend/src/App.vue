@@ -7,7 +7,7 @@ import { api, ApiError, type Attendee, type GymClass, type User } from "./api";
 const token = ref<string | null>(null);
 const user = ref<User | null>(null);
 const classes = ref<GymClass[]>([]);
-const attendees = ref<{ classTitle: string; list: Attendee[] } | null>(null);
+const attendees = ref<{ gymClass: GymClass; list: Attendee[] } | null>(null);
 
 const email = ref("");
 const password = ref("");
@@ -15,7 +15,8 @@ const busy = ref(false);
 const notice = ref<{ kind: "success" | "error"; text: string } | null>(null);
 
 const isMember = computed(() => user.value?.role === "member");
-const canSeeAttendees = computed(() => user.value?.role === "coach" || user.value?.role === "admin");
+const isAdmin = computed(() => user.value?.role === "admin");
+const canSeeAttendees = computed(() => user.value?.role === "coach" || isAdmin.value);
 
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   weekday: "short",
@@ -89,7 +90,23 @@ function showAttendees(gymClass: GymClass): Promise<void> {
   attendees.value = null;
   return withSession(async (sessionToken) => {
     const list = await api.attendees(sessionToken, gymClass.id);
-    attendees.value = { classTitle: gymClass.title, list };
+    attendees.value = { gymClass, list };
+  });
+}
+
+/** Admins only: the API refunds the member's credit. */
+function cancelBooking(gymClass: GymClass, attendee: Attendee): Promise<void> {
+  if (!window.confirm(`Cancel ${attendee.member_name}'s booking for ${gymClass.title}?`)) {
+    return Promise.resolve();
+  }
+  return withSession(async (sessionToken) => {
+    await api.cancelBooking(sessionToken, attendee.booking_id);
+    await refresh(sessionToken);
+    attendees.value = { gymClass, list: await api.attendees(sessionToken, gymClass.id) };
+    notice.value = {
+      kind: "success",
+      text: `Cancelled ${attendee.member_name}'s booking. The credit was refunded.`,
+    };
   });
 }
 </script>
@@ -160,10 +177,19 @@ function showAttendees(gymClass: GymClass): Promise<void> {
       </table>
 
       <section v-if="attendees">
-        <h2>Attendees: {{ attendees.classTitle }}</h2>
-        <ul v-if="attendees.list.length">
+        <h2>Attendees: {{ attendees.gymClass.title }}</h2>
+        <ul v-if="attendees.list.length" class="attendees">
           <li v-for="attendee in attendees.list" :key="attendee.booking_id">
             {{ attendee.member_name }}
+            <button
+              v-if="isAdmin"
+              type="button"
+              class="danger"
+              :disabled="busy"
+              @click="cancelBooking(attendees.gymClass, attendee)"
+            >
+              Cancel
+            </button>
           </li>
         </ul>
         <p v-else>No bookings yet.</p>
@@ -208,6 +234,12 @@ button {
   color: #fff;
   font: inherit;
   cursor: pointer;
+}
+
+button.danger {
+  border-color: #cf222e;
+  background: #fff;
+  color: #cf222e;
 }
 
 button:disabled {
@@ -255,6 +287,13 @@ td {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
+}
+
+.attendees li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
 }
 
 .notice {

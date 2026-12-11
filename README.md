@@ -58,7 +58,7 @@ Checks: `uv run pytest` (needs the database running), `uv run ruff check .`, `uv
 
 ### Optional: a small screen
 
-`frontend/` is a single Vue 3 + TypeScript page: log in, see your credits and the upcoming classes, book one, or (as a coach) see who booked. It uses only the endpoints above. Needs Node 20.19 or newer; keep the API running on port 8000.
+`frontend/` is a single Vue 3 + TypeScript page: log in, see your credits and the upcoming classes, book one, or (as a coach or admin) see who booked. An admin can also cancel a booking from that list, which refunds the member's credit. It uses only the endpoints above. Needs Node 20.19 or newer; keep the API running on port 8000.
 
 ```sh
 cd frontend
@@ -95,6 +95,7 @@ The Book button calls `book()` in `frontend/src/App.vue`, which sends the same `
 - **Sessions:** expired rows are never deleted (needs a scheduled job), and there is no "log out everywhere".
 - **Migrations:** one idempotent `schema.sql`, not versioned migrations (e.g. Alembic).
 - **Sync endpoints:** FastAPI runs them in a thread pool with a pool of 10 database connections. Fine at this size; under real load I would measure before moving to an async driver.
+- **Members cannot cancel on screen.** The API allows it, but no endpoint lists a member's own bookings, so the page has no booking id to send. A `GET /me/bookings` would close that.
 - **The frontend has no tests.** CI only type-checks and builds it. Next would be a Playwright test for the login and booking flow. For production I would serve the built files behind the same gateway as the API rather than through the Vite dev server.
 - **Small inconsistencies:** a body over 16 KB gets a plain-text 413 instead of the JSON error format, and the password-length message uses pydantic's generic wording ("items").
 

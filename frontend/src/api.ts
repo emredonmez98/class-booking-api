@@ -97,4 +97,6 @@ export const api = {
     request<Booking>("POST", `/classes/${classId}/bookings`, token),
   attendees: (token: string, classId: number) =>
     request<Attendee[]>("GET", `/classes/${classId}/bookings`, token),
+  cancelBooking: (token: string, bookingId: number) =>
+    request<void>("DELETE", `/bookings/${bookingId}`, token),
 };
