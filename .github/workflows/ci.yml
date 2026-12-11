@@ -27,7 +27,7 @@ jobs:
       DB_USER: app
       DB_PASSWORD: ci-only-password # throwaway database that only exists during this job
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked
       - name: Lint and formatting
