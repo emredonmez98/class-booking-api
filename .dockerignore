@@ -2,6 +2,9 @@
 .venv
 .git
 .github
+.claude
+CLAUDE.md
+plans
 .mypy_cache
 .pytest_cache
 .ruff_cache

@@ -87,3 +87,18 @@ Checks: `uv run pytest` (needs the database running), `uv run ruff check .`, `uv
 Every push runs CI: ruff, mypy in strict mode, `uv audit` for known vulnerabilities, and the tests against a MariaDB service container. Dependabot opens weekly pull requests for Python packages, the base image and the CI actions, and CI must pass before they merge. Exact version pins plus `uv.lock` make builds reproducible. In review I look first at transaction boundaries, permission checks and what reaches the logs.
 
 To deploy: build the image from the `Dockerfile` (non-root, no secrets inside), run the migration as a one-off job, then roll out (for example with Helm), using `/health` as the readiness probe and mounting the database password from Vault into `SECRETS_DIR`.
+
+## How I work with AI
+
+I built this with Claude Code as a coding assistant. The setup is in the repo on purpose:
+
+- `CLAUDE.md` and `.claude/rules/` are the project rules the assistant follows: the layering, bound SQL parameters only, what must never be logged, and which checks must pass before a task counts as done.
+- `.claude/commands/` holds the workflow (plan → implement → review → write down what was learned). `plans/` keeps the plans, and `docs/changelog.md` records each rule added after a mistake or a finding.
+- `.claude/settings.json` lets the assistant run the tests and linters but not `git push`. What reaches the repository is my call.
+
+For a project this small, that is more process than it strictly needs. It is the setup I start every new repository with: the commands are the same everywhere, and the rules are adapted to each project and grow as it does.
+
+Generated code is checked, not trusted. Two examples from this project:
+
+- The overbooking test was run with `FOR UPDATE` removed. It failed every time, which shows the test really depends on the lock.
+- The first comment on the isolation level claimed REPEATABLE READ would break the booking count. A test showed it did not, because the locking read runs first. A second experiment, with a plain read before the lock, found the real failure. The comment in `app/db.py` was rewritten to match, and the finding became a rule in `.claude/rules/conventions.md`.
