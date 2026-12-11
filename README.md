@@ -1,0 +1,89 @@
+# Class Booking API
+
+A small API for a gym. Members book a spot in a group class and pay for it with one credit. Coaches see who booked their classes. I built it to show one request handled from start to finish: validation, login and permissions, a database transaction, error handling and logging.
+
+Stack: Python 3.13, FastAPI, MariaDB 11.8 (hand-written SQL through SQLAlchemy Core and PyMySQL, no ORM), Argon2id, pytest.
+
+## The request to follow: book a class
+
+`POST /classes/{class_id}/bookings` with `Authorization: Bearer <token>`
+
+- **Comes in:** `book_class()` in `app/booking/router.py`
+- **Goes out:** the same function returns the booking, and FastAPI serializes it through `BookingResponse` (201). If anything fails, the handlers in `app/main.py` turn it into a JSON error.
+
+| Step | What happens | Where |
+|---|---|---|
+| 1. Route | FastAPI matches the path and resolves the parameters of `book_class()` | `app/booking/router.py` |
+| 2. Validate | `class_id` must be an integer between 1 and 2³¹−1, otherwise 422 | `DatabaseId` in `app/booking/router.py` |
+| 3. Who is calling? | The bearer token is hashed (SHA-256) and looked up in `sessions`. Missing, unknown or expired gives 401 | `current_user` in `app/auth/dependencies.py` → `AuthService.authenticate` → `SessionRepository.find_user` |
+| 4. Allowed? | Only the `member` role may book, otherwise 403 | `require_role("member")`, used as `MemberDep` |
+| 5. Logic | One transaction: lock the class row, check it exists, hasn't started, isn't already booked by this member and isn't full, take one credit, insert the booking | `BookingService.book_class` in `app/booking/service.py` |
+| 6. Database | Bound parameters, `SELECT ... FOR UPDATE`, a conditional `UPDATE` for the credit, `INSERT ... RETURNING` | `app/booking/repository.py` |
+| 7. Response | 201 with the booking, or an `AppError` turned into `{"error": {"code", "message"}}` | `book_class()`; `_add_error_handlers` and `_request_context` in `app/main.py` |
+
+Possible answers: `201`; `401 UNAUTHENTICATED`; `403 FORBIDDEN`; `404 CLASS_NOT_FOUND`; `409 CLASS_STARTED`, `ALREADY_BOOKED` or `CLASS_FULL`; `402 INSUFFICIENT_CREDITS`; `422 VALIDATION_FAILED`; `500 INTERNAL_ERROR` with a `request_id`.
+
+## Endpoints and who may call them
+
+| Endpoint | Allowed |
+|---|---|
+| `POST /auth/register` | anyone (always creates a member) |
+| `POST /auth/login` | anyone |
+| `POST /auth/logout`, `GET /me`, `GET /classes` | any logged-in user |
+| `POST /classes/{id}/bookings` | members |
+| `DELETE /bookings/{id}` | the member who booked it, or an admin |
+| `GET /classes/{id}/bookings` | the class's coach, or an admin |
+| `GET /health` | anyone (readiness probe) |
+
+Role checks sit in the endpoint signature (`MemberDep`, `CoachOrAdminDep`, ...). Ownership checks ("is this your booking?", "is this your class?") sit in the services, next to the data.
+
+## Run it
+
+Needs Docker and [uv](https://docs.astral.sh/uv/).
+
+```sh
+cp .env.example .env
+docker compose up -d --wait        # MariaDB on 127.0.0.1:3306, plus a test database
+uv sync
+uv run python -m scripts.migrate
+uv run python -m scripts.seed      # demo accounts, password: demo-password-123
+uv run uvicorn app.main:create_app --factory --reload
+```
+
+Open http://localhost:8000/docs. Log in as `mia@example.com` with `POST /auth/login`, press Authorize, paste the token, and book a class.
+
+Checks: `uv run pytest` (needs the database running), `uv run ruff check .`, `uv run mypy app scripts tests`.
+
+## Where to find each topic
+
+| Topic | Where |
+|---|---|
+| Error handling | `app/errors.py` (expected failures); handlers and the catch-all in `app/main.py`; rollback through `engine.begin()` in `app/booking/service.py`; the duplicate-email `try/except` in `UserRepository.create_member` |
+| Error logging | `app/logging_setup.py` (JSON lines, request id, redaction); `logger.exception` in `_request_context`; `hide_parameters=True` in `app/db.py` |
+| Clean code | Small modules per layer; comments explain *why*. See weak spots below |
+| Database credentials | `app/config.py`: `SecretStr`, read from env in development and from a file in `SECRETS_DIR` (Vault Agent, Kubernetes secret) in production. Used once, in `create_db_engine` |
+| Passwords | `app/auth/passwords.py`: Argon2id `hash` and `verify`, called from `AuthService.register` and `AuthService.login` |
+| Who the user is, what they may do | `app/auth/dependencies.py`; tokens stored only as hashes (`hash_token` in `app/auth/service.py`) |
+| Classes and layers | router (HTTP) → service (rules, transactions) → repository (SQL), wired once in `create_app` |
+| Queries | Every value is a `:name` bind parameter (`app/*/repository.py`); values are never formatted into SQL |
+| Transactions | `BookingService.book_class` and `cancel_booking`; isolation level in `app/db.py` |
+| Tests | `tests/`, against a real MariaDB, including two race tests |
+| CI, updates, deploy | `.github/workflows/ci.yml`, `.github/dependabot.yml`, `Dockerfile` |
+
+## Weak spots and what I would do next
+
+- **Credits are a balance column.** Billing would use an append-only ledger (one row per debit or refund, the balance is the sum), so every change can be audited.
+- **No idempotency key.** A client that retries a booking after a timeout gets `409 ALREADY_BOOKED` instead of its original booking. A payments API should accept an `Idempotency-Key` header and replay the first response.
+- **No events.** On a Kafka-based platform I would write a `class_booked` event to an outbox table in the same transaction and publish it from there, so the booking and the event cannot disagree.
+- **No login rate limit.** I would add one at the gateway or with a Redis-backed limiter, per IP and per account.
+- **Registration reveals whether an email exists** (`409 EMAIL_TAKEN`). Fixing that needs an email-verification flow.
+- **Sessions:** expired rows are never deleted (needs a scheduled job), and there is no "log out everywhere".
+- **Migrations:** one idempotent `schema.sql`, not versioned migrations (e.g. Alembic).
+- **Sync endpoints:** FastAPI runs them in a thread pool with a pool of 10 database connections. Fine at this size; under real load I would measure before moving to an async driver.
+- **Small inconsistencies:** a body over 16 KB gets a plain-text 413 instead of the JSON error format, and the password-length message uses pydantic's generic wording ("items").
+
+## Review and deploy
+
+Every push runs CI: ruff, mypy in strict mode, `uv audit` for known vulnerabilities, and the tests against a MariaDB service container. Dependabot opens weekly pull requests for Python packages, the base image and the CI actions, and CI must pass before they merge. Exact version pins plus `uv.lock` make builds reproducible. In review I look first at transaction boundaries, permission checks and what reaches the logs.
+
+To deploy: build the image from the `Dockerfile` (non-root, no secrets inside), run the migration as a one-off job, then roll out (for example with Helm), using `/health` as the readiness probe and mounting the database password from Vault into `SECRETS_DIR`.
