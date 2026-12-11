@@ -22,6 +22,8 @@ Routers get them through `Depends(...)`.
 | Opaque session tokens, stored as SHA-256 | Revocable (logout works immediately), role changes apply on the next request, nothing to misconfigure | JWT |
 | Argon2id via argon2-cffi | OWASP's first recommendation for password storage | bcrypt, scrypt |
 | Sync endpoints | Simple, PyMySQL is sync; FastAPI runs them in a thread pool | async driver (aiomysql) |
+| Vite dev proxy for `/api` | Browser and API share one origin, so the API needs no CORS settings | CORS middleware on the API |
+| Session token in memory only (frontend) | No script can read it from `localStorage`; a reload logs out | `localStorage` |
 | Database clock only | One source of "now" for start times and session expiry | Comparing with Python's clock |
 
 ## Dependencies
@@ -31,6 +33,7 @@ Routers get them through `Depends(...)`.
 - `sqlalchemy`, `pymysql`: connection pool and pure-Python MariaDB driver (no C build step).
 - `argon2-cffi`: Argon2id hashing.
 - Dev: `pytest`, `httpx2` (Starlette's test client), `ruff`, `mypy`.
+- Frontend (`frontend/package.json`): `vue`; dev: `vite`, `@vitejs/plugin-vue`, `typescript` (6.x, see dependencies rule), `vue-tsc` (type-checks `.vue` files). No router, store or HTTP library: one page and `fetch` are enough.
 
 ## Environment Configuration
 | Variable | Purpose |

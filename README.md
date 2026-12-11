@@ -52,7 +52,21 @@ uv run uvicorn app.main:create_app --factory --reload
 
 Open http://localhost:8000/docs. Log in as `mia@example.com` with `POST /auth/login`, press Authorize, paste the token, and book a class.
 
+Demo accounts, all with password `demo-password-123`: `mia@example.com` (member, 5 credits), `noah@example.com` (member, 1 credit), `lea@example.com` (member, 0 credits), `coach.anna@example.com`, `coach.ben@example.com`, `admin@example.com`.
+
 Checks: `uv run pytest` (needs the database running), `uv run ruff check .`, `uv run mypy app scripts tests`.
+
+### Optional: a small screen
+
+`frontend/` is a single Vue 3 + TypeScript page: log in, see your credits and the upcoming classes, book one, or (as a coach) see who booked. It uses only the endpoints above. Needs Node 20.19 or newer; keep the API running on port 8000.
+
+```sh
+cd frontend
+npm ci
+npm run dev                        # http://localhost:5173
+```
+
+The Book button calls `book()` in `frontend/src/App.vue`, which sends the same `POST /classes/{class_id}/bookings` through `request()` in `frontend/src/api.ts`. Vite forwards `/api/*` to the API, so the browser sees one origin and the API needs no CORS settings. Error messages on screen are the API's own `error.message`. The token is kept in memory only, so reloading the page logs you out.
 
 ## Where to find each topic
 
@@ -69,6 +83,7 @@ Checks: `uv run pytest` (needs the database running), `uv run ruff check .`, `uv
 | Transactions | `BookingService.book_class` and `cancel_booking`; isolation level in `app/db.py` |
 | Tests | `tests/`, against a real MariaDB, including two race tests |
 | CI, updates, deploy | `.github/workflows/ci.yml`, `.github/dependabot.yml`, `Dockerfile` |
+| Frontend | `frontend/src/App.vue` (the screen), `frontend/src/api.ts` (typed calls, API errors) |
 
 ## Weak spots and what I would do next
 
@@ -80,11 +95,12 @@ Checks: `uv run pytest` (needs the database running), `uv run ruff check .`, `uv
 - **Sessions:** expired rows are never deleted (needs a scheduled job), and there is no "log out everywhere".
 - **Migrations:** one idempotent `schema.sql`, not versioned migrations (e.g. Alembic).
 - **Sync endpoints:** FastAPI runs them in a thread pool with a pool of 10 database connections. Fine at this size; under real load I would measure before moving to an async driver.
+- **The frontend has no tests.** CI only type-checks and builds it. Next would be a Playwright test for the login and booking flow. For production I would serve the built files behind the same gateway as the API rather than through the Vite dev server.
 - **Small inconsistencies:** a body over 16 KB gets a plain-text 413 instead of the JSON error format, and the password-length message uses pydantic's generic wording ("items").
 
 ## Review and deploy
 
-Every push runs CI: ruff, mypy in strict mode, `uv audit` for known vulnerabilities, and the tests against a MariaDB service container. Dependabot opens weekly pull requests for Python packages, the base image and the CI actions, and CI must pass before they merge. Exact version pins plus `uv.lock` make builds reproducible. In review I look first at transaction boundaries, permission checks and what reaches the logs.
+Every push runs CI: ruff, mypy in strict mode, `uv audit` for known vulnerabilities, and the tests against a MariaDB service container. A second job audits, type-checks and builds the frontend. Dependabot opens weekly pull requests for Python packages, npm packages, the base image and the CI actions, and CI must pass before they merge. Exact version pins plus `uv.lock` make builds reproducible. In review I look first at transaction boundaries, permission checks and what reaches the logs.
 
 To deploy: build the image from the `Dockerfile` (non-root, no secrets inside), run the migration as a one-off job, then roll out (for example with Helm), using `/health` as the readiness probe and mounting the database password from Vault into `SECRETS_DIR`.
 

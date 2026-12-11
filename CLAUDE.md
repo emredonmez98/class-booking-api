@@ -6,6 +6,7 @@ FastAPI service where gym members book group classes and pay with credits.
 - MariaDB 11.8 through SQLAlchemy Core + PyMySQL: hand-written SQL, no ORM
 - Argon2id (argon2-cffi) for passwords, opaque session tokens stored as SHA-256
 - pytest against a real MariaDB, ruff, mypy strict, uv
+- Frontend: Vue 3 + Vite + TypeScript (strict), one page; Vite proxies `/api` to the API
 - Scope: one request handled end to end. Keep the codebase small enough to read in under an hour; add no features beyond that.
 
 ## Commands
@@ -16,6 +17,7 @@ FastAPI service where gym members book group classes and pay with credits.
 - Lint: `uv run ruff check . && uv run ruff format --check .`
 - Types: `uv run mypy app scripts tests`
 - Audit: `uv audit --preview-features audit-command`
+- Frontend (in `frontend/`): `npm ci`, `npm run dev`, `npm run build` (vue-tsc + vite build), `npm audit`
 
 ## Folder Map
 - `app/main.py` — app factory, composition root, error handlers, request middleware
@@ -24,6 +26,7 @@ FastAPI service where gym members book group classes and pay with credits.
 - `app/config.py`, `app/db.py`, `app/logging_setup.py`, `app/errors.py` — cross-cutting pieces
 - `db/schema.sql` — the whole schema (idempotent); `db/init/` — creates the test database
 - `scripts/` — migrate and seed; `tests/` — integration tests
+- `frontend/src/App.vue` — the one screen; `frontend/src/api.ts` — typed API calls and `ApiError`
 - `docs/` — architecture and schema detail (read with @docs/)
 - `plans/active/`, `plans/archive/` — feature plans
 
