@@ -39,34 +39,106 @@ Role checks sit in the endpoint signature (`MemberDep`, `CoachOrAdminDep`, ...).
 
 ## Run it
 
-Needs Docker and [uv](https://docs.astral.sh/uv/).
+You need:
+
+- Docker, with Docker Desktop (or the Docker daemon) running
+- [uv](https://docs.astral.sh/uv/getting-started/installation/). It installs Python 3.13 by itself if you don't have it.
+- Node.js 20.19 or newer, only for the optional page in step 5
+
+Run every command from the repository root unless a step says otherwise.
+
+### 1. Start the database
 
 ```sh
 cp .env.example .env
-docker compose up -d --wait        # MariaDB on 127.0.0.1:3306, plus a test database
+docker compose up -d --wait
+```
+
+This starts MariaDB 11.8 on `127.0.0.1:3306` with two databases: `class_booking` for the app and `class_booking_test` for the tests. The command returns once the database is ready.
+
+If port 3306 is already in use (for example by a local MySQL), set `DB_PORT=3307` in `.env` and run `docker compose up -d --wait` again.
+
+### 2. Install the dependencies, create the tables, load the demo data
+
+```sh
 uv sync
 uv run python -m scripts.migrate
-uv run python -m scripts.seed      # demo accounts, password: demo-password-123
+uv run python -m scripts.seed
+```
+
+The seed script replaces every row with six demo accounts and three classes starting in the next few days. Run it again whenever you want a fresh start.
+
+### 3. Start the API
+
+```sh
 uv run uvicorn app.main:create_app --factory --reload
 ```
 
-Open http://localhost:8000/docs. Log in as `mia@example.com` with `POST /auth/login`, press Authorize, paste the token, and book a class.
+Leave it running. From another terminal, `curl http://localhost:8000/health` should print `{"status":"ok"}`.
 
-Demo accounts, all with password `demo-password-123`: `mia@example.com` (member, 5 credits), `noah@example.com` (member, 1 credit), `lea@example.com` (member, 0 credits), `coach.anna@example.com`, `coach.ben@example.com`, `admin@example.com`.
+### 4. Book a class
 
-Checks: `uv run pytest` (needs the database running), `uv run ruff check .`, `uv run mypy app scripts tests`.
+Every demo account uses the password `demo-password-123`.
 
-### Optional: a small screen
+| Account | Role | Useful for |
+|---|---|---|
+| `mia@example.com` | member, 5 credits | booking |
+| `noah@example.com` | member, 1 credit | running out of credits |
+| `lea@example.com` | member, 0 credits | `402 INSUFFICIENT_CREDITS` |
+| `coach.anna@example.com` | coach of Morning Yoga and Spinning | her attendee lists; `403` on HIIT |
+| `coach.ben@example.com` | coach of HIIT (2 spots) | `409 CLASS_FULL` once Mia and Noah have booked it |
+| `admin@example.com` | admin | every attendee list; cancelling any booking |
 
-`frontend/` is a single Vue 3 + TypeScript page: log in, see your credits and the upcoming classes, book one, or (as a coach or admin) see who booked. An admin can also cancel a booking from that list, which refunds the member's credit. It uses only the endpoints above. Needs Node 20.19 or newer; keep the API running on port 8000.
+**In the browser.** Open http://localhost:8000/docs.
+
+1. Open `POST /auth/login`, press "Try it out", send `{"email": "mia@example.com", "password": "demo-password-123"}` and copy the `token` from the response.
+2. Press "Authorize" at the top of the page, paste the token and confirm.
+3. Run `GET /classes` to see the class ids, then `POST /classes/{class_id}/bookings` with one of them. Run it a second time to see `409 ALREADY_BOOKED`.
+
+**With curl.**
+
+```sh
+curl -s http://localhost:8000/auth/login -H 'Content-Type: application/json' \
+  -d '{"email": "mia@example.com", "password": "demo-password-123"}'
+TOKEN=paste-the-token-from-the-response
+curl -s http://localhost:8000/classes -H "Authorization: Bearer $TOKEN"
+curl -s -X POST http://localhost:8000/classes/CLASS_ID/bookings -H "Authorization: Bearer $TOKEN"
+```
+
+Each response carries an `X-Request-ID` header. The API's log line for that request, in the terminal from step 3, has the same id.
+
+### 5. Optional: use the page
+
+`frontend/` is a single Vue 3 + TypeScript page: log in, see your credits and the upcoming classes, book one, or (as a coach or admin) see who booked. An admin can also cancel a booking from that list, which refunds the member's credit. It uses only the endpoints above.
+
+With the API from step 3 still running, in a second terminal:
 
 ```sh
 cd frontend
 npm ci
-npm run dev                        # http://localhost:5173
+npm run dev
 ```
 
-The Book button calls `book()` in `frontend/src/App.vue`, which sends the same `POST /classes/{class_id}/bookings` through `request()` in `frontend/src/api.ts`. Vite forwards `/api/*` to the API, so the browser sees one origin and the API needs no CORS settings. Error messages on screen are the API's own `error.message`. The token is kept in memory only, so reloading the page logs you out.
+Open http://localhost:5173 and log in with one of the demo accounts.
+
+The Book button calls `book()` in `frontend/src/App.vue`, which sends the same `POST /classes/{class_id}/bookings` through `request()` in `frontend/src/api.ts`. Vite forwards `/api/*` to the API on port 8000, so the browser sees one origin and the API needs no CORS settings. Error messages on screen are the API's own `error.message`. The token is kept in memory only, so reloading the page logs you out.
+
+### Run the checks
+
+```sh
+uv run pytest                                          # needs the database from step 1
+uv run ruff check . && uv run ruff format --check .
+uv run mypy app scripts tests
+(cd frontend && npm run build)                         # type check and build of the page
+```
+
+The tests run against `class_booking_test` and delete its rows. They refuse to start against a database whose name does not end in `_test`, so the demo data is safe.
+
+### Stop
+
+- `Ctrl+C` stops the API and the page.
+- `docker compose down` stops the database and keeps its data. `docker compose down -v` deletes the data too.
+- MariaDB takes the user and password from `.env` only when it first creates its data. If you change `DB_PASSWORD` later, run `docker compose down -v` and start again from step 1.
 
 ## Where to find each topic
 
