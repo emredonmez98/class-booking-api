@@ -97,6 +97,9 @@ The Book button calls `book()` in `frontend/src/App.vue`, which sends the same `
 - **Sync endpoints:** FastAPI runs them in a thread pool with a pool of 10 database connections. Fine at this size; under real load I would measure before moving to an async driver.
 - **Members cannot cancel on screen.** The API allows it, but no endpoint lists a member's own bookings, so the page has no booking id to send. A `GET /me/bookings` would close that.
 - **The frontend has no tests.** CI only type-checks and builds it. Next would be a Playwright test for the login and booking flow. For production I would serve the built files behind the same gateway as the API rather than through the Vite dev server.
+- **Temporary database errors are not retried.** A deadlock, a lock wait timeout or a dropped connection inside `BookingService.book_class` rolls back cleanly, but the client gets a plain `500 INTERNAL_ERROR`. I would retry the whole transaction once or twice on MariaDB errors 1213 and 1205, or answer `503` with `Retry-After`. A client retry is only fully safe once there is an idempotency key.
+- **Log redaction checks keys, not text.** `JsonFormatter` redacts sensitive keys passed in `extra=`, but not the message itself or an exception's own text. A driver error can quote a value, which is why the duplicate-email case uses `from None`. I would log an allowlist of fields and add a test that a failing request's log output holds no email or password.
+- **Password hashes are never upgraded.** If the Argon2 parameters change, existing hashes keep the old ones. `AuthService.login` should call `check_needs_rehash` after a successful check and store a fresh hash.
 - **Small inconsistencies:** a body over 16 KB gets a plain-text 413 instead of the JSON error format, and the password-length message uses pydantic's generic wording ("items").
 
 ## Review and deploy
