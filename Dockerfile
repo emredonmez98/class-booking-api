@@ -1,5 +1,5 @@
 # Production image: docker build -t class-booking-api .
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.32 /uv /usr/local/bin/uv
 WORKDIR /srv
