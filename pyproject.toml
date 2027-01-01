@@ -17,10 +17,10 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "httpx2==2.18.1",
-    "mypy==2.4.1",
+    "httpx2==2.18.4",
+    "mypy==2.5.0",
     "pytest==9.2.0",
-    "ruff==0.17.7",
+    "ruff==0.17.8",
 ]
 
 [tool.uv]
